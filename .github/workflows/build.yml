@@ -1,0 +1,156 @@
+# بناء «عالم الدول» لويندوز وأندرويد والآيفون في GitHub.
+# Builds "World of Nations" for Windows, Android and iPhone/iPad every time a *_Godot_Project.zip is uploaded
+# (or by hand: Actions -> بناء عالم الدول -> Run workflow). The three files go to the Releases page of the
+# repository. Windows and Android are made on Linux; the iPhone app needs Apple's Xcode, so only its last
+# step runs on a Mac (free in a public repository; in a private one a Mac minute costs about ten times more
+# of the free monthly amount). The Android file is signed with the player's key from the repository's
+# Secrets WON_KEYSTORE_B64 and WON_KEY_PASSWORD, so the key is never in the repository's files.
+# The steps themselves are in .github/build.sh.
+name: بناء عالم الدول
+
+on:
+  push:
+    paths:
+      - "*_Godot_Project.zip"
+      - ".github/**"
+  workflow_dispatch:
+    inputs:
+      iphone:
+        description: "ابنِ نسخة الآيفون بعد"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  windows:
+    name: ويندوز
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: المستودع (the repository)
+        uses: actions/checkout@v6
+      - name: مشروع اللعبة (the game project)
+        run: bash .github/build.sh project
+      - name: Godot
+        run: bash .github/build.sh godot windows
+      - name: استيراد (import)
+        run: bash .github/build.sh import
+      - name: ملف ويندوز (export)
+        run: bash .github/build.sh windows
+      - name: صفحة Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/build.sh release "$WON_FILE"
+      - name: نسخة احتياطية (only when the Releases page failed)
+        if: failure() && env.WON_FILE != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: World_of_Nations_Windows
+          path: ${{ env.WON_FILE }}
+          retention-days: 3
+
+  android:
+    name: أندرويد
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: المستودع (the repository)
+        uses: actions/checkout@v6
+      - name: مشروع اللعبة (the game project)
+        run: bash .github/build.sh project
+      - name: Godot
+        run: bash .github/build.sh godot android
+      - name: استيراد (import)
+        run: bash .github/build.sh import
+      - name: ملف الجوال (export, signed with your key from Secrets)
+        env:
+          WON_KEYSTORE_B64: ${{ secrets.WON_KEYSTORE_B64 }}
+          WON_KEY_PASSWORD: ${{ secrets.WON_KEY_PASSWORD }}
+          WON_KEY_ALIAS: ${{ secrets.WON_KEY_ALIAS }}
+        run: bash .github/build.sh android
+      - name: صفحة Releases
+        if: env.WON_FILE != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/build.sh release "$WON_FILE"
+      - name: نسخة احتياطية (only when the Releases page failed)
+        if: failure() && env.WON_FILE != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: World_of_Nations_Android
+          path: ${{ env.WON_FILE }}
+          retention-days: 3
+
+  ios_project:
+    name: "آيفون ١: مشروع Xcode"
+    if: github.event_name != 'workflow_dispatch' || inputs.iphone
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      artifact_id: ${{ steps.keep.outputs.artifact-id }}
+    steps:
+      - name: المستودع (the repository)
+        uses: actions/checkout@v6
+      - name: مشروع اللعبة (the game project)
+        run: bash .github/build.sh project
+      - name: Godot
+        run: bash .github/build.sh godot ios
+      - name: استيراد (import)
+        run: bash .github/build.sh import
+      - name: مشروع Xcode (export)
+        run: bash .github/build.sh xcode
+      - name: للماك (handed to the Mac step, removed after it)
+        id: keep
+        uses: actions/upload-artifact@v6
+        with:
+          name: xcode_project
+          path: out/xcode_project.tar.gz
+          retention-days: 1
+          compression-level: 0
+
+  ios:
+    name: "آيفون ٢: البناء على ماك"
+    needs: ios_project
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: المستودع (the repository)
+        uses: actions/checkout@v6
+      - name: مشروع اللعبة (the game project)
+        run: bash .github/build.sh project
+      - name: مشروع Xcode (from step 1)
+        uses: actions/download-artifact@v7
+        with:
+          name: xcode_project
+          path: out
+      - name: ملف الآيفون (Xcode, not signed)
+        run: bash .github/build.sh ipa
+      - name: صفحة Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/build.sh release "$WON_FILE"
+      - name: نسخة احتياطية (only when the Releases page failed)
+        if: failure() && env.WON_FILE != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: World_of_Nations_iOS
+          path: ${{ env.WON_FILE }}
+          retention-days: 3
+      - name: حذف مشروع Xcode المؤقت (remove the hand-over file)
+        if: always() && needs.ios_project.outputs.artifact_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ART_ID: ${{ needs.ios_project.outputs.artifact_id }}
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ART_ID" || true
