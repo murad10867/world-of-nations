@@ -1,7 +1,8 @@
 # بناء «عالم الدول» لويندوز وأندرويد والآيفون في GitHub.
 # Builds "World of Nations" for Windows, Android and iPhone/iPad every time a *_Godot_Project.zip is uploaded
 # (or by hand: Actions -> بناء عالم الدول -> Run workflow). The three files go to the Releases page of the
-# repository. Windows and Android are made on Linux; the iPhone app needs Apple's Xcode, so only its last
+# repository, and (0.0.14v) the browser version goes to the repository's GitHub Pages site, so it plays from
+# a link (Settings -> Pages -> Source: "GitHub Actions", once). Windows and Android are made on Linux; the iPhone app needs Apple's Xcode, so only its last
 # step runs on a Mac (free in a public repository; in a private one a Mac minute costs about ten times more
 # of the free monthly amount). The Android file is signed with the player's key from the repository's
 # Secrets WON_KEYSTORE_B64 and WON_KEY_PASSWORD, so the key is never in the repository's files.
@@ -89,6 +90,36 @@ jobs:
           name: World_of_Nations_Android
           path: ${{ env.WON_FILE }}
           retention-days: 3
+
+  web:
+    name: المتصفح
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: المستودع (the repository)
+        uses: actions/checkout@v6
+      - name: مشروع اللعبة (the game project)
+        run: bash .github/build.sh project
+      - name: Godot
+        run: bash .github/build.sh godot web
+      - name: استيراد (import)
+        run: bash .github/build.sh import
+      - name: نسخة المتصفح (export)
+        run: bash .github/build.sh web
+      - name: تجهيز الصفحة (the page's files for GitHub Pages)
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: out/web
+      - name: نشر الرابط (GitHub Pages)
+        id: deploy
+        uses: actions/deploy-pages@v5
 
   ios_project:
     name: "آيفون ١: مشروع Xcode"
