@@ -2,7 +2,7 @@
 # خطوات بناء «عالم الدول» في GitHub: ويندوز وأندرويد والآيفون. الملف .github/workflows/build.yml يشغّلها خطوة خطوة.
 # The build steps of "World of Nations" on GitHub (one command per step of .github/workflows/build.yml):
 #   project          unzip the newest *_Godot_Project.zip of the repository into game/ (sets PROJ, WON_VERSION, WON_FILEVER)
-#   godot <t>...     Godot for Linux and the named export templates: windows | android | ios
+#   godot <t>...     Godot for Linux and the named export templates: windows | android | ios | web
 #   import           the first import of the project (headless)
 #   windows          out/World_of_Nations_<ver>_Windows.zip: one .exe with the game packed inside it
 #   android          out/World_of_Nations_<ver>_Android.apk, signed with the player's own key (the same key every
@@ -11,6 +11,8 @@
 #                    (WON_KEY_ALIAS too if it is not "won"): that way a public repository never holds it. Without
 #                    them, the project's android/ folder (fine in a private repository only); with neither, no APK.
 #   xcode            out/xcode_project.tar.gz: the Xcode project of the iPhone/iPad app (made on Linux)
+#   web              out/web/: the browser version (index.html and its files), put on the repository's GitHub Pages site
+#                    by the workflow, so it plays from a link: https://<owner>.github.io/<repository>/
 #   ipa              (on a Mac) out/World_of_Nations_<ver>_iOS.ipa from out/xcode_project.tar.gz, not signed:
 #                    Sideloadly signs it with the player's Apple ID when it installs it
 #   release <file>   put the file on the Releases page of this version (the first one makes the page)
@@ -122,6 +124,7 @@ cmd_godot() {
       windows) names="$names templates/windows_release_x86_64.exe" ;;
       android) names="$names templates/android_release.apk" ;;
       ios) names="$names templates/ios.zip" ;;
+      web) names="$names templates/web_nothreads_release.zip" ;;
       *) fail "قالب غير معروف: $t" "unknown template: $t" ;;
     esac
   done
@@ -274,6 +277,31 @@ cmd_xcode() {
   ls -la "$tgz"
 }
 
+pages_url() {  # the address of this repository's GitHub Pages site
+  local owner repo
+  owner=$(echo "${GITHUB_REPOSITORY_OWNER:-${GITHUB_REPOSITORY%%/*}}" | tr '[:upper:]' '[:lower:]')
+  repo="${GITHUB_REPOSITORY#*/}"
+  echo "https://${owner}.github.io/${repo}/"
+}
+
+cmd_web() {
+  need_project
+  need_godot
+  local dir="$OUT/web"
+  rm -rf "$dir"
+  # no threads in the page (the "nothreads" template): it needs no special server headers, so GitHub Pages can serve it
+  run_export "Web" "$dir/index.html" "$dir/index.html"
+  for f in index.js index.wasm index.pck; do
+    if [ ! -s "$dir/$f" ]; then
+      fail "نسخة المتصفح طلعت بدون الملف $f" "the web export has no $f"
+    fi
+  done
+  ls -la "$dir"
+  if [ -n "${GITHUB_REPOSITORY:-}" ]; then
+    say "المتصفح: $(pages_url)"
+  fi
+}
+
 cmd_ipa() {
   need_project
   local tgz="$OUT/xcode_project.tar.gz" dir="$OUT/ios_project" xc app ipa log="$OUT/xcodebuild.log"
@@ -326,6 +354,7 @@ release_notes() {
 - ويندوز: World_of_Nations_${WON_FILEVER}_Windows.zip — فك الضغط وشغّل World_of_Nations.exe
 - أندرويد: World_of_Nations_${WON_FILEVER}_Android.apk — حمّله من الجوال وثبّته (ينزل فوق النسخة القديمة وتبقى عوالمك)
 - آيفون وآيباد: World_of_Nations_${WON_FILEVER}_iOS.ipa — حمّله على الكمبيوتر وثبّته ببرنامج Sideloadly
+- المتصفح (بدون تثبيت، من الكمبيوتر أو الجوال): $(pages_url)
 
 كل ملف ينضاف هنا أول ما يخلص، والآيفون آخر واحد. وملف أندرويد يحتاج مفتاح الجوال في Secrets المستودع.
 EOF
@@ -369,7 +398,8 @@ case "$step" in
   windows) cmd_windows ;;
   android) cmd_android ;;
   xcode) cmd_xcode ;;
+  web) cmd_web ;;
   ipa) cmd_ipa ;;
   release) cmd_release "$@" ;;
-  *) echo "usage: build.sh project | godot <windows|android|ios>... | import | windows | android | xcode | ipa | release <file>"; exit 2 ;;
+  *) echo "usage: build.sh project | godot <windows|android|ios|web>... | import | windows | android | xcode | web | ipa | release <file>"; exit 2 ;;
 esac
